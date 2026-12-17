@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         게임닷 원신 맵스 이공간 통합 추적 TEST
 // @namespace    gamedot-map-paisitioning-multimap-test
-// @version      0.1.0
-// @description  6개 이공간 맵 통합 시험판. 페이지별 좌표 설정·원본 수신 진단을 제공합니다.
+// @version      0.1.1
+// @description  티바트 + 6개 이공간 맵 통합 시험판. 페이지별 좌표 설정·원본 수신 진단을 제공합니다.
 // @match        https://gamedot.org/genshin/map/*
 // @run-at       document-start
 // @homepageURL  https://github.com/bingsu-alpa/Genshin-Paisitioning-App-pacuri_test
@@ -23,6 +23,7 @@
   // GameDot metadata verified from each page's loader data.
   // These are GameDot IDs, NOT cvAutoTrack's m IDs. Never equate the two.
   const profiles = Object.freeze({
+    'teyvat': { name: '티바트 대륙', id: 21, size: 27600, originX: 19139, originY: 10204 },
     'enkanomiya': { name: '연하궁', id: 22, size: 8192, originX: 4850, originY: 2800, referenceSize: 2400 },
     'underground-mines': { name: '층암거연', id: 23, size: 8192, originX: 4850, originY: 2800, referenceSize: 1700 },
     'last-months-ocean': { name: '지난날의 바다', id: 24, size: 8192, originX: 4850, originY: 2800 },
@@ -40,6 +41,12 @@
     if (mode === 'reference' && profile.referenceSize) {
       return { mode, scale: profile.size / profile.referenceSize, offsetX: 0, offsetY: 0 };
     }
+    // Preserve the verified 0.4.5 Teyvat transform, including the northwest correction.
+    if (profile.id === 21) return {
+      mode: 'relative', scale: 0.5,
+      offsetX: profile.originX - 2285 / 2 - 12,
+      offsetY: profile.originY + 5890 / 2 - 8,
+    };
     // Initial hypothesis, not a calibrated cvAutoTrack-to-GameDot transform.
     return { mode: 'relative', scale: 0.5, offsetX: profile.originX, offsetY: profile.originY };
   }
@@ -70,11 +77,13 @@
   function refreshMappingControls() {
     if (!mappingMode || !activeCode) return;
     mappingMode.querySelector('[value=reference]').disabled = !profiles[activeCode].referenceSize;
+    mappingMode.querySelector('[value=relative]').textContent = activeCode === 'teyvat'
+      ? '티바트 기본 변환 · 기존 보정 포함' : '상대좌표 · 원점 + 0.5배 (초기 가정)';
     mappingMode.value = mapping.mode;
     scaleInput.value = String(mapping.scale);
     offsetXInput.value = String(mapping.offsetX);
     offsetYInput.value = String(mapping.offsetY);
-    mapTitle.textContent = `${profiles[activeCode].name} · TEST 0.1.0`;
+    mapTitle.textContent = `${profiles[activeCode].name} · TEST 0.1.1`;
   }
   function syncRoute() {
     const code = routeCode();
@@ -91,7 +100,7 @@
       if (diagnosticOutput) diagnosticOutput.textContent = '원본 좌표 수신 대기';
       if (reportText) { reportText.value = ''; reportText.hidden = true; }
     }
-    if (code) show(`${profiles[code].name} · 시험 좌표로 수신 대기`);
+    if (code) show(`${profiles[code].name} · 좌표 수신 대기`);
     return true;
   }
   function redrawProjection() {
@@ -114,9 +123,11 @@
   }
   function diagnosticReport() {
     return JSON.stringify({
-      scriptVersion: '0.1.0', page: location.origin + location.pathname,
+      scriptVersion: '0.1.1', page: location.origin + location.pathname,
       map: activeCode ? profiles[activeCode] : null, mapping,
-      mappingNote: '시험용 변환: 맵스 원점은 확인됨. EXE 좌표의 배율과 오프셋은 실측 전.',
+      mappingNote: activeCode === 'teyvat'
+        ? '티바트는 정식 0.4.5의 기본 변환과 보정값을 사용합니다. 사용자 설정이 있으면 우선 적용됩니다.'
+        : '시험용 변환: 맵스 원점은 확인됨. EXE 좌표의 배율과 오프셋은 실측 전.',
       projectedPosition, latestSample, history: diagnosticHistory,
     }, null, 2);
   }
@@ -308,7 +319,7 @@
     }
     show(stale
       ? `마지막 확인 ${Math.floor((Date.now() - lastUpdate) / 1000)}초 전 · ${signalState === '정상' ? '새 신호 대기' : signalState}`
-      : `${profiles[activeCode].name} 추적 중 · 시험용 좌표`);
+      : `${profiles[activeCode].name} 추적 중${activeCode === 'teyvat' ? '' : ' · 시험용 좌표'}`);
   }
 
   function register() {
