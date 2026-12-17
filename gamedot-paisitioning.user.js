@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         게임닷 원신 맵스 이공간 통합 추적 TEST
 // @namespace    gamedot-map-paisitioning-multimap-test
-// @version      0.1.1
+// @version      0.1.2
 // @description  티바트 + 6개 이공간 맵 통합 시험판. 페이지별 좌표 설정·원본 수신 진단을 제공합니다.
 // @match        https://gamedot.org/genshin/map/*
 // @run-at       document-start
@@ -24,8 +24,8 @@
   // These are GameDot IDs, NOT cvAutoTrack's m IDs. Never equate the two.
   const profiles = Object.freeze({
     'teyvat': { name: '티바트 대륙', id: 21, size: 27600, originX: 19139, originY: 10204 },
-    'enkanomiya': { name: '연하궁', id: 22, size: 8192, originX: 4850, originY: 2800, referenceSize: 2400 },
-    'underground-mines': { name: '층암거연', id: 23, size: 8192, originX: 4850, originY: 2800, referenceSize: 1700 },
+    'enkanomiya': { name: '연하궁', id: 22, size: 8192, originX: 4850, originY: 2800, referenceSize: 2400, calibration: { scale: 0.5, offsetX: 3658, offsetY: 3182 } },
+    'underground-mines': { name: '층암거연', id: 23, size: 8192, originX: 4850, originY: 2800, referenceSize: 1700, calibration: { scale: 0.5, offsetX: 3476.5, offsetY: 3187 } },
     'last-months-ocean': { name: '지난날의 바다', id: 24, size: 8192, originX: 4850, originY: 2800 },
     'ancient-sacred-mountain': { name: '태고의 신성한 산', id: 25, size: 8192, originX: 4416, originY: 3636 },
     'temple-of-space': { name: '공간의 신전', id: 26, size: 10240, originX: 4416, originY: 3636 },
@@ -47,6 +47,8 @@
       offsetX: profile.originX - 2285 / 2 - 12,
       offsetY: profile.originY + 5890 / 2 - 8,
     };
+    // User-confirmed Enkanomiya/Chasm calibration. Other islands remain experimental.
+    if (profile.calibration) return { mode: 'relative', ...profile.calibration };
     // Initial hypothesis, not a calibrated cvAutoTrack-to-GameDot transform.
     return { mode: 'relative', scale: 0.5, offsetX: profile.originX, offsetY: profile.originY };
   }
@@ -60,7 +62,15 @@
   function mappingFor(code) {
     try {
       const saved = GM_getValue(`map-mapping-v1:${code}`, null);
-      if (validMapping(saved) && (saved.mode !== 'reference' || profiles[code].referenceSize)) return { ...saved };
+      if (validMapping(saved) && (saved.mode !== 'reference' || profiles[code].referenceSize)) {
+        const profile = profiles[code];
+        // Upgrade only the old uncalibrated default; explicit custom settings stay intact.
+        if (profile.calibration && saved.mode === 'relative' && saved.scale === 0.5 &&
+            saved.offsetX === profile.originX && saved.offsetY === profile.originY) {
+          return preset(profile, 'relative');
+        }
+        return { ...saved };
+      }
     } catch { /* Defaults remain available. */ }
     return preset(profiles[code], 'relative');
   }
@@ -78,12 +88,14 @@
     if (!mappingMode || !activeCode) return;
     mappingMode.querySelector('[value=reference]').disabled = !profiles[activeCode].referenceSize;
     mappingMode.querySelector('[value=relative]').textContent = activeCode === 'teyvat'
-      ? '티바트 기본 변환 · 기존 보정 포함' : '상대좌표 · 원점 + 0.5배 (초기 가정)';
+      ? '티바트 기본 변환 · 기존 보정 포함'
+      : profiles[activeCode].calibration ? '기본 좌표 · 사용자 확인 보정값'
+      : '상대좌표 · 원점 + 0.5배 (초기 가정)';
     mappingMode.value = mapping.mode;
     scaleInput.value = String(mapping.scale);
     offsetXInput.value = String(mapping.offsetX);
     offsetYInput.value = String(mapping.offsetY);
-    mapTitle.textContent = `${profiles[activeCode].name} · TEST 0.1.1`;
+    mapTitle.textContent = `${profiles[activeCode].name} · TEST 0.1.2`;
   }
   function syncRoute() {
     const code = routeCode();
@@ -123,11 +135,13 @@
   }
   function diagnosticReport() {
     return JSON.stringify({
-      scriptVersion: '0.1.1', page: location.origin + location.pathname,
+      scriptVersion: '0.1.2', page: location.origin + location.pathname,
       map: activeCode ? profiles[activeCode] : null, mapping,
       mappingNote: activeCode === 'teyvat'
         ? '티바트는 정식 0.4.5의 기본 변환과 보정값을 사용합니다. 사용자 설정이 있으면 우선 적용됩니다.'
-        : '시험용 변환: 맵스 원점은 확인됨. EXE 좌표의 배율과 오프셋은 실측 전.',
+        : profiles[activeCode]?.calibration
+          ? '사용자가 확인한 배율·오프셋을 기본값으로 사용합니다. 저장된 사용자 설정이 우선합니다.'
+          : '시험용 변환: 맵스 원점은 확인됨. EXE 좌표의 배율과 오프셋은 실측 전.',
       projectedPosition, latestSample, history: diagnosticHistory,
     }, null, 2);
   }
@@ -319,7 +333,7 @@
     }
     show(stale
       ? `마지막 확인 ${Math.floor((Date.now() - lastUpdate) / 1000)}초 전 · ${signalState === '정상' ? '새 신호 대기' : signalState}`
-      : `${profiles[activeCode].name} 추적 중${activeCode === 'teyvat' ? '' : ' · 시험용 좌표'}`);
+      : `${profiles[activeCode].name} 추적 중${activeCode === 'teyvat' || profiles[activeCode].calibration ? '' : ' · 시험용 좌표'}`);
   }
 
   function register() {
